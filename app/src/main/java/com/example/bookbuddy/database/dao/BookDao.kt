@@ -21,6 +21,9 @@ interface BookDao {
     @Delete
     suspend fun deleteBook(book: Book)
 
+    @Query("SELECT COUNT(*) FROM books")
+    suspend fun getBooksCount(): Int
+
     @Query("SELECT * FROM books")
     fun getAllBooks(): Flow<List<Book>>
 

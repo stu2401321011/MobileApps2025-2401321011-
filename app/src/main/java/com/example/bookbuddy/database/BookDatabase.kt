@@ -13,7 +13,7 @@ import com.example.bookbuddy.database.entity.Genre
 
 @Database(
     entities = [Genre::class, Author::class, Book::class],
-    version = 1
+    version = 3
 )
 @TypeConverters(BookStatusConverter::class)
 abstract class BookDatabase: RoomDatabase() {

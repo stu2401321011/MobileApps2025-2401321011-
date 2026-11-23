@@ -9,6 +9,7 @@ import com.example.bookbuddy.database.entity.Book
 import com.example.bookbuddy.database.entity.Genre
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,7 +30,23 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
 
     fun insertBook(book: Book) {
         viewModelScope.launch {
-            bookDao.insertBook(book)
+            val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
+            val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
+            if (existingAuthor == null) {
+                authorDao.insertAuthor(Author(name = authorName, genre = book.genre, magnum = null))
+            }
+            bookDao.insertBook(book.copy(author = authorName))
+        }
+    }
+
+    fun updateBook(book: Book) {
+        viewModelScope.launch {
+            val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
+            val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
+            if (existingAuthor == null) {
+                authorDao.insertAuthor(Author(name = authorName, genre = book.genre, magnum = null))
+            }
+            bookDao.updateBook(book.copy(author = authorName))
         }
     }
 
