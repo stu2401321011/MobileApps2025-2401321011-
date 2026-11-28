@@ -2,10 +2,19 @@ package com.example.bookbuddy.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+// ============================================================================
+// CUSTOM BLOOD RED / WINE RED THEME COLORS
+// You can edit these values to customize your Light and Dark theme colors!
+// ============================================================================
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+// Light Theme Colors
+val WineRedDark = Color(0xFF6B1423)      // Primary accent (Blood / Wine Red Dark)
+val BabyRedLight = Color(0xFFFDF0F2)     // Background (Light almost baby red)
+val SurfaceLight = Color(0xFFFFFFFF)     // Surface color for cards
+val OnSurfaceLight = Color(0xFF2C0A0E)   // Text color on light background
+
+// Dark Theme Colors (Reversed)
+val BabyRedBright = Color(0xFFFFB4AB)    // Primary accent (Light baby red / bright accent)
+val WineRedDeep = Color(0xFF2C0A0E)      // Background (Deep dark wine / blood red dark)
+val SurfaceDark = Color(0xFF38080C)      // Surface color for cards in dark mode
+val OnSurfaceDark = Color(0xFFFDF0F2)    // Text color on dark background

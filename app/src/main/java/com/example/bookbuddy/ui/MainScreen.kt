@@ -36,6 +36,14 @@ import com.example.bookbuddy.ui.theme.BookBuddyTheme
 import com.example.bookbuddy.util.ImageUtils
 import com.example.bookbuddy.viewmodel.BookViewModel
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun formatDate(millis: Long): String {
+    val formatter = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault())
+    return formatter.format(Date(if (millis == 0L) System.currentTimeMillis() else millis))
+}
 
 sealed class NavDestination(val route: String, val title: String, val icon: ImageVector) {
     object Home : NavDestination("home", "Home", Icons.Default.Home)
@@ -191,7 +199,7 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                         NavDestination.Finished -> BooksListScreen(books = books.filter { it.status == BookStatus.FINISHED }, genres = genres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.DNF -> BooksListScreen(books = books.filter { it.status == BookStatus.DNF }, genres = genres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Favourites -> BooksListScreen(books = books.filter { it.favourite }, genres = genres, onBookClick = { selectedBookForDetail = it })
-                        NavDestination.Authors -> AuthorsScreen(authors = authors, genres = genres, onShowAddAuthor = { showAddAuthorDialog = true })
+                        NavDestination.Authors -> AuthorsScreen(authors = authors, books = books, genres = genres, onShowAddAuthor = { showAddAuthorDialog = true }, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Genres -> GenresScreen(genres = genres, onShowAddGenre = { showAddGenreDialog = true })
                     }
                 }
@@ -332,15 +340,10 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 16.dp)
     ) {
-        // Reading Section Carousel
         CarouselSection(title = "Reading", books = readingBooks, onHeaderClick = { onNavigateTo(NavDestination.Reading) }, onBookClick = onBookClick)
-        // TBR Section Carousel
         CarouselSection(title = "TBR", books = tbrBooks, onHeaderClick = { onNavigateTo(NavDestination.TBR) }, onBookClick = onBookClick)
-        // Finished Section Carousel
         CarouselSection(title = "Finished", books = finishedBooks, onHeaderClick = { onNavigateTo(NavDestination.Finished) }, onBookClick = onBookClick)
-        // DNF Section Carousel
         CarouselSection(title = "DNF", books = dnfBooks, onHeaderClick = { onNavigateTo(NavDestination.DNF) }, onBookClick = onBookClick)
-        // Favourites Section Carousel
         CarouselSection(title = "Favourites", books = favouriteBooks, onHeaderClick = { onNavigateTo(NavDestination.Favourites) }, onBookClick = onBookClick)
     }
 }
@@ -354,7 +357,6 @@ fun CarouselSection(
 ) {
     if (books.isNotEmpty()) {
         Column(modifier = Modifier.padding(bottom = 20.dp)) {
-            // Clicking the category title/word itself leads to that section
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -399,11 +401,11 @@ fun CarouselSection(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Title under img, nothing more
+                        // Title on new line, max 2 lines instead of cut off
                         Text(
                             text = book.title,
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
+                            maxLines = 2,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -424,7 +426,6 @@ fun CarouselSection(
 
 @Composable
 fun LibraryGridScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) -> Unit) {
-    // Only downloaded books (Library status), only main genres or showing subgenre with main genre, sorted by date
     var sortDescending by remember { mutableStateOf(true) }
 
     val libraryBooks = books.filter { it.status == BookStatus.DOWNLOADED }
@@ -453,7 +454,6 @@ fun LibraryGridScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book
                 Text("No library books found.", style = MaterialTheme.typography.bodyLarge)
             }
         } else {
-            // 3x3 grid (3 columns fixed) that expands as long as it is
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -500,7 +500,7 @@ fun LibraryGridScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book
                         }
 
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                         Text(book.author ?: "Unknown", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         if (genreDisplay.isNotBlank()) {
                             Text(genreDisplay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -585,20 +585,98 @@ fun BooksListScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) 
 }
 
 @Composable
-fun AuthorsScreen(authors: List<Author>, genres: List<Genre>, onShowAddAuthor: () -> Unit) {
+fun AuthorsScreen(
+    authors: List<Author>,
+    books: List<Book>,
+    genres: List<Genre>,
+    onShowAddAuthor: () -> Unit,
+    onBookClick: (Book) -> Unit
+) {
+    var expandedAuthorName by remember { mutableStateOf<String?>(null) }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Authors (${authors.size})", style = MaterialTheme.typography.titleMedium)
             Button(onClick = onShowAddAuthor) { Text("Add Author") }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        LazyColumn {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(authors) { author ->
+                val authorBooks = books.filter { it.author.equals(author.name, ignoreCase = true) }
                 val genreName = genres.find { it.subId == author.genre }?.name ?: "Unassigned"
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(author.name, style = MaterialTheme.typography.titleMedium)
-                        Text("Genre: $genreName", style = MaterialTheme.typography.bodySmall)
+                val isExpanded = expandedAuthorName == author.name
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clickable {
+                            expandedAuthorName = if (isExpanded) null else author.name
+                        },
+                    elevation = CardDefaults.cardElevation(2.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(author.name, style = MaterialTheme.typography.titleMedium)
+                                Text("Genre: $genreName | Books: ${authorBooks.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse" else "Expand"
+                            )
+                        }
+
+                        if (isExpanded) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider()
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            if (authorBooks.isEmpty()) {
+                                Text("No books by this author yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                // Expandable 3-column grid showing all books of this author
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(3),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.heightIn(max = 400.dp)
+                                ) {
+                                    items(authorBooks) { book ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onBookClick(book) }
+                                        ) {
+                                            if (book.imgpath.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = book.imgpath,
+                                                    contentDescription = book.title,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(120.dp)
+                                                        .clip(MaterialTheme.shapes.small),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(120.dp)
+                                                        .clip(MaterialTheme.shapes.small)
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(book.title, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -705,9 +783,18 @@ fun BookDetailScreen(
                     Text(book.status.value.uppercase(), style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Favourite:", style = MaterialTheme.typography.bodyMedium)
-                    Text(if (book.favourite) "Yes" else "No", style = MaterialTheme.typography.bodyMedium)
+                    Icon(
+                        imageVector = if (book.favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = if (book.favourite) "Favourite" else "Not Favourite",
+                        tint = if (book.favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Date Last Edited:", style = MaterialTheme.typography.bodyMedium)
+                    Text(formatDate(book.date), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -743,23 +830,21 @@ fun BookDetailScreen(
 @Composable
 fun StarRatingDisplay(rating: Double?, modifier: Modifier = Modifier) {
     val score = rating ?: 0.0
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        for (i in 1..5) {
-            val icon = when {
-                score >= i -> Icons.Default.Star
-                score >= i - 0.5 -> Icons.Default.Star
-                else -> Icons.Default.StarBorder
+    if (score == 0.0) {
+        Text("Unrated", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+            for (i in 1..5) {
+                val icon = if (score >= i) Icons.Default.Star else Icons.Default.StarBorder
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
             }
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-        if (rating != null && rating > 0) {
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "%.1f".format(rating), style = MaterialTheme.typography.bodyMedium)
+            Text(text = "%.1f".format(score), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -767,7 +852,14 @@ fun StarRatingDisplay(rating: Double?, modifier: Modifier = Modifier) {
 @Composable
 fun StarRatingSelector(rating: Double, onRatingChanged: (Double) -> Unit) {
     Column {
-        Text("Rating: %.1f".format(rating), style = MaterialTheme.typography.bodyMedium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Rating: ${if (rating == 0.0) "Unrated (0 stars)" else "%.1f".format(rating)}", style = MaterialTheme.typography.bodyMedium)
+            if (rating > 0.0) {
+                TextButton(onClick = { onRatingChanged(0.0) }) {
+                    Text("Clear (0 stars)")
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             for (i in 1..5) {
                 IconButton(
@@ -785,6 +877,55 @@ fun StarRatingSelector(rating: Double, onRatingChanged: (Double) -> Unit) {
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerField(
+    dateMillis: Long,
+    onDateSelected: (Long) -> Unit
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val formattedDate = remember(dateMillis) { formatDate(dateMillis) }
+
+    OutlinedTextField(
+        value = formattedDate,
+        onValueChange = {},
+        readOnly = true,
+        label = { Text("Date Last Edited") },
+        trailingIcon = {
+            IconButton(onClick = { showDialog = true }) {
+                Icon(Icons.Default.DateRange, contentDescription = "Select Date")
+            }
+        },
+        modifier = Modifier.fillMaxWidth().clickable { showDialog = true }
+    )
+
+    if (showDialog) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = if (dateMillis == 0L) System.currentTimeMillis() else dateMillis
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDialog = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let { millis ->
+                        onDateSelected(millis)
+                    }
+                    showDialog = false
+                }) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }
@@ -854,6 +995,7 @@ fun AddBookDialog(
     var statusExpanded by remember { mutableStateOf(false) }
     var favourite by remember { mutableStateOf(false) }
     var imagePath by remember { mutableStateOf("") }
+    var dateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -995,6 +1137,10 @@ fun AddBookDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                DatePickerField(dateMillis = dateMillis, onDateSelected = { dateMillis = it })
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 StarRatingSelector(rating = rating, onRatingChanged = { rating = it })
@@ -1040,7 +1186,7 @@ fun AddBookDialog(
                                 rating = rating,
                                 review = review.ifBlank { null },
                                 status = status,
-                                date = System.currentTimeMillis() / (1000 * 60 * 60 * 24),
+                                date = dateMillis,
                                 favourite = favourite,
                                 imgpath = imagePath
                             )
@@ -1080,6 +1226,7 @@ fun EditBookDialog(
     var statusExpanded by remember { mutableStateOf(false) }
     var favourite by remember { mutableStateOf(book.favourite) }
     var imagePath by remember { mutableStateOf(book.imgpath) }
+    var dateMillis by remember { mutableStateOf(if (book.date == 0L) System.currentTimeMillis() else book.date) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1221,6 +1368,10 @@ fun EditBookDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                DatePickerField(dateMillis = dateMillis, onDateSelected = { dateMillis = it })
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 StarRatingSelector(rating = rating, onRatingChanged = { rating = it })
@@ -1265,6 +1416,7 @@ fun EditBookDialog(
                                 rating = rating,
                                 review = review.ifBlank { null },
                                 status = status,
+                                date = dateMillis,
                                 favourite = favourite,
                                 imgpath = imagePath
                             )
