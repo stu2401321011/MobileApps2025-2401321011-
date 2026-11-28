@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.bookbuddy.database.DatabaseProvider
 import com.example.bookbuddy.database.entity.Author
 import com.example.bookbuddy.database.entity.Book
+import com.example.bookbuddy.database.entity.BookGenre
 import com.example.bookbuddy.database.entity.Genre
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
     private val bookDao = database.book
     private val authorDao = database.author
     private val genreDao = database.genre
+    private val bookGenreDao = database.bookGenre
 
     val allBooks: StateFlow<List<Book>> = bookDao.getAllBooks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -28,25 +30,34 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
     val allGenres: StateFlow<List<Genre>> = genreDao.getAllGenres()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun insertBook(book: Book) {
+    val allBookGenres: StateFlow<List<BookGenre>> = bookGenreDao.getAllBookGenres()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun insertBook(book: Book, genreId: Int) {
         viewModelScope.launch {
             val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
             val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
             if (existingAuthor == null) {
-                authorDao.insertAuthor(Author(name = authorName, genre = book.genre, magnum = null))
+                authorDao.insertAuthor(Author(name = authorName, genre = genreId, magnum = null))
             }
-            bookDao.insertBook(book.copy(author = authorName))
+            val bookId = bookDao.insertBook(book.copy(author = authorName)).toInt()
+            if (genreId != -1) {
+                bookGenreDao.insertBookGenre(BookGenre(bookId = bookId, genreId = genreId))
+            }
         }
     }
 
-    fun updateBook(book: Book) {
+    fun updateBook(book: Book, genreId: Int) {
         viewModelScope.launch {
             val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
             val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
             if (existingAuthor == null) {
-                authorDao.insertAuthor(Author(name = authorName, genre = book.genre, magnum = null))
+                authorDao.insertAuthor(Author(name = authorName, genre = genreId, magnum = null))
             }
             bookDao.updateBook(book.copy(author = authorName))
+            if (genreId != -1) {
+                bookGenreDao.insertBookGenre(BookGenre(bookId = book.id, genreId = genreId))
+            }
         }
     }
 
@@ -65,6 +76,18 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
     fun insertGenre(genre: Genre) {
         viewModelScope.launch {
             genreDao.insertGenre(genre)
+        }
+    }
+
+    fun updateGenre(genre: Genre) {
+        viewModelScope.launch {
+            genreDao.updateGenre(genre)
+        }
+    }
+
+    fun deleteGenre(genre: Genre) {
+        viewModelScope.launch {
+            genreDao.deleteGenre(genre)
         }
     }
 }

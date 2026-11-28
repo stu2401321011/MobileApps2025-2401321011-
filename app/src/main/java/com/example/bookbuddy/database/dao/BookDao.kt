@@ -33,7 +33,7 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE author = :authorName")
     fun getBooksByAuthor(authorName: String): Flow<List<Book>>
 
-    @Query("SELECT * FROM books WHERE genre = :genreId")
+    @Query("SELECT * FROM books WHERE id IN (SELECT bookId FROM book_genres WHERE genreId = :genreId)")
     fun getBooksByGenre(genreId: Int): Flow<List<Book>>
 
     @Query("SELECT * FROM books WHERE status = :status")

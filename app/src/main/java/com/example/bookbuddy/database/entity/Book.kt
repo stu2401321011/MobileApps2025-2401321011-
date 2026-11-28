@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "books",
-    indices = [Index("author"), Index("genre"), Index("date")]
+    indices = [Index("author"), Index("date")]
 )
 data class Book(
     @PrimaryKey(autoGenerate = true)
@@ -15,8 +15,6 @@ data class Book(
     val title: String,
     @ColumnInfo(defaultValue = "Unknown")
     val author: String? = "Unknown",
-    @ColumnInfo(defaultValue = "-1")
-    val genre: Int = -1,
     val rating: Double? = null,
     val review: String? = null,
     @ColumnInfo(defaultValue = "downloaded")

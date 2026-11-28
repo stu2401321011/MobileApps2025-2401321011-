@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.bookbuddy.database.entity.Author
 import com.example.bookbuddy.database.entity.Book
+import com.example.bookbuddy.database.entity.BookGenre
 import com.example.bookbuddy.database.entity.BookStatus
 import com.example.bookbuddy.database.entity.Genre
 import kotlinx.coroutines.CoroutineScope
@@ -69,7 +70,6 @@ object DatabaseProvider {
                         id = 0,
                         title = "The Shining",
                         author = "Stephen King",
-                        genre = 2,
                         rating = 4.8,
                         review = "Chilling masterpiece of horror.",
                         status = BookStatus.READING,
@@ -81,7 +81,6 @@ object DatabaseProvider {
                         id = 0,
                         title = "IT",
                         author = "Stephen King",
-                        genre = 1,
                         rating = 4.9,
                         review = "Terrifying and iconic novel.",
                         status = BookStatus.FINISHED,
@@ -93,7 +92,6 @@ object DatabaseProvider {
                         id = 0,
                         title = "The Haunting of Hill House",
                         author = "Shirley Jackson",
-                        genre = 2,
                         rating = 4.7,
                         review = "Classic atmospheric psychological ghost story.",
                         status = BookStatus.DOWNLOADED,
@@ -105,7 +103,6 @@ object DatabaseProvider {
                         id = 0,
                         title = "We Have Always Lived in the Castle",
                         author = "Shirley Jackson",
-                        genre = 2,
                         rating = 4.6,
                         review = "Unsettling and brilliant gothic mystery.",
                         status = BookStatus.TBR,
@@ -117,7 +114,6 @@ object DatabaseProvider {
                         id = 0,
                         title = "Anonymous Chronicles",
                         author = "Unknown",
-                        genre = -1,
                         rating = 3.5,
                         review = "Mysterious manuscript.",
                         status = BookStatus.DNF,
@@ -126,11 +122,20 @@ object DatabaseProvider {
                         imgpath = ""
                     )
 
-                    database.book.insertBook(b1)
-                    database.book.insertBook(b2)
-                    database.book.insertBook(b3)
-                    database.book.insertBook(b4)
-                    database.book.insertBook(b5)
+                    val id1 = database.book.insertBook(b1).toInt()
+                    database.bookGenre.insertBookGenre(BookGenre(bookId = id1, genreId = 2))
+
+                    val id2 = database.book.insertBook(b2).toInt()
+                    database.bookGenre.insertBookGenre(BookGenre(bookId = id2, genreId = 1))
+
+                    val id3 = database.book.insertBook(b3).toInt()
+                    database.bookGenre.insertBookGenre(BookGenre(bookId = id3, genreId = 2))
+
+                    val id4 = database.book.insertBook(b4).toInt()
+                    database.bookGenre.insertBookGenre(BookGenre(bookId = id4, genreId = 2))
+
+                    val id5 = database.book.insertBook(b5).toInt()
+                    database.bookGenre.insertBookGenre(BookGenre(bookId = id5, genreId = -1))
                 }
             }
         }
