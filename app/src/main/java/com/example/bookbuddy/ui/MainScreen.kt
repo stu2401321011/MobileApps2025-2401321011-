@@ -759,7 +759,7 @@ fun StatisticsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Diagram 2: Column Chart for Books Read vs Pages Read by Month (with Toggle button)
+        // Diagram 2: Column/Bar Graph for Monthly Breakdown (Books vs Pages Toggle)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -767,7 +767,7 @@ fun StatisticsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Diagram 2: Monthly Breakdown", style = MaterialTheme.typography.titleMedium)
+                    Text("Diagram 2: Monthly Breakdown Bar Graph", style = MaterialTheme.typography.titleMedium)
                     Row {
                         FilterChip(
                             selected = metricToggle,
@@ -811,7 +811,7 @@ fun StatisticsScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("$value", modifier = Modifier.width(30.dp), style = MaterialTheme.typography.bodySmall)
+                        Text("$value", modifier = Modifier.width(40.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -819,42 +819,51 @@ fun StatisticsScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Diagram 3: Monthly Reading Activity Distribution
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Diagram 3: Monthly Reading Volume", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Overview of reading volume and activity across all months of $selectedYear.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                analysis.monthlyData.forEach { mData ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(mData.monthName, style = MaterialTheme.typography.bodyMedium)
-                        Text("${mData.booksRead} books | ${mData.pagesRead} pages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Suggestions at the end
+        // Data Analysis Insights & Calculated Suggestions
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Suggestions for Data Analysis", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("• **Reading Velocity**: Estimate finishing dates based on average pages read per day.", style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• **Author Diversity**: Track unique authors explored per quarter.", style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• **Completion vs DNF**: Analyze finished vs abandoned books.", style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• **Genre Rating Correlation**: Identify which genres get your highest average ratings.", style = MaterialTheme.typography.bodySmall)
+                Text("Calculated Data Insights", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 1. Reading Velocity
+                Text("• Reading Velocity", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Average Reading Speed: %.1f pages/day".format(analysis.averagePagesPerDay), style = MaterialTheme.typography.bodySmall)
+                Text("Pace: At this speed, a 300-page book takes ~%d days to complete.".format((300.0 / analysis.averagePagesPerDay.coerceAtLeast(1.0)).toInt()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 2. Author Diversity
+                Text("• Author Diversity Index", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Unique Authors Read: ${analysis.uniqueAuthorsCount}", style = MaterialTheme.typography.bodySmall)
+                Text("Average Books per Author: %.1f".format(analysis.booksPerAuthor), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 3. Completion Rate vs DNF
+                Text("• Completion Rate vs DNF", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Completion Rate: %.1f%%".format(analysis.completionPercentage), style = MaterialTheme.typography.bodySmall)
+                Text("Finished/Reading: ${analysis.finishedCount} | DNF: ${analysis.dnfCount}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 4. Genre Rating Correlation
+                Text("• Genre Rating Correlation", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                if (analysis.genreRatings.isEmpty()) {
+                    Text("No rated books yet.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    analysis.genreRatings.forEach { gRating ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(gRating.genreName, style = MaterialTheme.typography.bodySmall)
+                            Text("★ %.1f avg (${gRating.totalRatedBooks} books)".format(gRating.averageRating), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
             }
         }
     }

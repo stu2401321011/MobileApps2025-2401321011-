@@ -2,6 +2,7 @@ package com.example.bookbuddy.util
 
 import com.example.bookbuddy.database.entity.Book
 import com.example.bookbuddy.database.entity.BookGenre
+import com.example.bookbuddy.database.entity.BookStatus
 import com.example.bookbuddy.database.entity.Genre
 import java.text.DateFormatSymbols
 import java.util.Calendar
@@ -20,13 +21,26 @@ data class GenreCount(
     val count: Int
 )
 
+data class GenreRating(
+    val genreName: String,
+    val averageRating: Double,
+    val totalRatedBooks: Int
+)
+
 data class YearAnalysis(
     val year: Int,
     val totalBooks: Int,
     val totalPages: Int,
     val topGenre: String,
     val monthlyData: List<MonthlyData>,
-    val genreDistribution: List<GenreCount>
+    val genreDistribution: List<GenreCount>,
+    val averagePagesPerDay: Double,
+    val uniqueAuthorsCount: Int,
+    val booksPerAuthor: Double,
+    val finishedCount: Int,
+    val dnfCount: Int,
+    val completionPercentage: Double,
+    val genreRatings: List<GenreRating>
 )
 
 object BookAnalyzer {
@@ -88,7 +102,59 @@ object BookAnalyzer {
             MonthlyData(mNum, mName, bCount, pCount, mTopGenre)
         }
 
-        return YearAnalysis(year, totalBooks, totalPages, topYearGenre, monthlyData, genreDistribution)
+        // 1. Reading Velocity
+        val daysInYear = if (year == Calendar.getInstance().get(Calendar.YEAR)) {
+            Calendar.getInstance().get(Calendar.DAY_OF_YEAR).coerceAtLeast(1)
+        } else {
+            365
+        }
+        val averagePagesPerDay = totalPages.toDouble() / daysInYear.toDouble()
+
+        // 2. Author Diversity
+        val uniqueAuthors = yearBooks.mapNotNull { it.author?.ifBlank { "Unknown" } }.distinct()
+        val uniqueAuthorsCount = uniqueAuthors.size
+        val booksPerAuthor = if (uniqueAuthorsCount > 0) totalBooks.toDouble() / uniqueAuthorsCount.toDouble() else 0.0
+
+        // 3. Completion vs DNF
+        val finishedCount = yearBooks.count { it.status == BookStatus.FINISHED || it.status == BookStatus.READING || it.status == BookStatus.DOWNLOADED }
+        val dnfCount = yearBooks.count { it.status == BookStatus.DNF }
+        val totalTracked = finishedCount + dnfCount
+        val completionPercentage = if (totalTracked > 0) (finishedCount.toDouble() / totalTracked.toDouble()) * 100.0 else 0.0
+
+        // 4. Genre Rating Correlation
+        val genreRatingsMap = mutableMapOf<String, MutableList<Double>>()
+        for (book in yearBooks) {
+            val r = book.rating ?: continue
+            val gIds = bookGenres.filter { it.bookId == book.id }.map { it.genreId }
+            val gList = genres.filter { it.subId in gIds }
+            for (g in gList) {
+                val gName = if (g.mainId != null && g.mainId != 0) {
+                    genres.find { it.subId == g.mainId }?.name ?: g.name
+                } else {
+                    g.name
+                }
+                genreRatingsMap.getOrPut(gName) { mutableListOf() }.add(r)
+            }
+        }
+        val genreRatings = genreRatingsMap.map { (gName, ratings) ->
+            GenreRating(gName, ratings.average(), ratings.size)
+        }.sortedByDescending { it.averageRating }
+
+        return YearAnalysis(
+            year = year,
+            totalBooks = totalBooks,
+            totalPages = totalPages,
+            topGenre = topYearGenre,
+            monthlyData = monthlyData,
+            genreDistribution = genreDistribution,
+            averagePagesPerDay = averagePagesPerDay,
+            uniqueAuthorsCount = uniqueAuthorsCount,
+            booksPerAuthor = booksPerAuthor,
+            finishedCount = finishedCount,
+            dnfCount = dnfCount,
+            completionPercentage = completionPercentage,
+            genreRatings = genreRatings
+        )
     }
 
     fun getAvailableYears(books: List<Book>): List<Int> {
