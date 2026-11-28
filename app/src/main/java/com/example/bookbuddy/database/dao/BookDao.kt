@@ -39,11 +39,20 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE status = :status")
     fun getBooksByStatus(status: BookStatus): Flow<List<Book>>
 
+    @Query("SELECT * FROM books WHERE status = :status ORDER BY date DESC")
+    fun getBooksByStatusSortedByDateDesc(status: BookStatus): Flow<List<Book>>
+
+    @Query("SELECT * FROM books WHERE status = :status ORDER BY date ASC")
+    fun getBooksByStatusSortedByDateAsc(status: BookStatus): Flow<List<Book>>
+
     @Query("SELECT * FROM books WHERE favourite = 1")
     fun getFavouriteBooks(): Flow<List<Book>>
 
     @Query("SELECT * FROM books ORDER BY date DESC")
     fun getBooksSortedByDate(): Flow<List<Book>>
+
+    @Query("SELECT * FROM books ORDER BY date ASC")
+    fun getBooksSortedByDateAsc(): Flow<List<Book>>
 
     @Query("SELECT * FROM books ORDER BY rating DESC")
     fun getBooksSortedByRating(): Flow<List<Book>>

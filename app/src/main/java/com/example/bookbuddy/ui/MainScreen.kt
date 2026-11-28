@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,8 +38,8 @@ import com.example.bookbuddy.viewmodel.BookViewModel
 import kotlinx.coroutines.launch
 
 sealed class NavDestination(val route: String, val title: String, val icon: ImageVector) {
+    object Home : NavDestination("home", "Home", Icons.Default.Home)
     object Library : NavDestination("library", "Library", Icons.Default.Book)
-    object Downloads : NavDestination("downloads", "Downloads", Icons.Default.Download)
     object TBR : NavDestination("tbr", "TBR", Icons.Default.Bookmark)
     object Reading : NavDestination("reading", "Reading", Icons.Default.MenuBook)
     object Finished : NavDestination("finished", "Finished", Icons.Default.CheckCircle)
@@ -51,7 +54,7 @@ sealed class NavDestination(val route: String, val title: String, val icon: Imag
 fun MainScreen(viewModel: BookViewModel = viewModel()) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.Library) }
+    var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.Home) }
 
     val books by viewModel.allBooks.collectAsState()
     val authors by viewModel.allAuthors.collectAsState()
@@ -75,8 +78,8 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                 Text("BookBuddy Menu", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
                 HorizontalDivider()
                 val destinations = listOf(
+                    NavDestination.Home,
                     NavDestination.Library,
-                    NavDestination.Downloads,
                     NavDestination.TBR,
                     NavDestination.Reading,
                     NavDestination.Finished,
@@ -172,8 +175,17 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                     )
                 } else {
                     when (currentDestination) {
-                        NavDestination.Library -> LibraryHomeScreen(books = books, onBookClick = { selectedBookForDetail = it })
-                        NavDestination.Downloads -> BooksListScreen(books = books.filter { it.status == BookStatus.DOWNLOADED }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Home -> HomeScreen(
+                            books = books,
+                            genres = genres,
+                            onBookClick = { selectedBookForDetail = it },
+                            onNavigateTo = { currentDestination = it }
+                        )
+                        NavDestination.Library -> LibraryGridScreen(
+                            books = books,
+                            genres = genres,
+                            onBookClick = { selectedBookForDetail = it }
+                        )
                         NavDestination.TBR -> BooksListScreen(books = books.filter { it.status == BookStatus.TBR }, genres = genres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Reading -> BooksListScreen(books = books.filter { it.status == BookStatus.READING }, genres = genres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Finished -> BooksListScreen(books = books.filter { it.status == BookStatus.FINISHED }, genres = genres, onBookClick = { selectedBookForDetail = it })
@@ -302,22 +314,59 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
 }
 
 @Composable
-fun LibraryHomeScreen(books: List<Book>, onBookClick: (Book) -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Library", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 16.dp))
+fun HomeScreen(
+    books: List<Book>,
+    genres: List<Genre>,
+    onBookClick: (Book) -> Unit,
+    onNavigateTo: (NavDestination) -> Unit
+) {
+    val readingBooks = books.filter { it.status == BookStatus.READING }
+    val tbrBooks = books.filter { it.status == BookStatus.TBR }
+    val dnfBooks = books.filter { it.status == BookStatus.DNF }
+    val finishedBooks = books.filter { it.status == BookStatus.FINISHED }
+    val favouriteBooks = books.filter { it.favourite }
 
-        if (books.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No books in library. Tap '+' to add books.", style = MaterialTheme.typography.bodyLarge)
-            }
-        } else {
-            Text("Recent / All Books", style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(12.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 16.dp)
+    ) {
+        // Reading Section Carousel
+        CarouselSection(title = "Reading", books = readingBooks, onHeaderClick = { onNavigateTo(NavDestination.Reading) }, onBookClick = onBookClick)
+        // TBR Section Carousel
+        CarouselSection(title = "TBR", books = tbrBooks, onHeaderClick = { onNavigateTo(NavDestination.TBR) }, onBookClick = onBookClick)
+        // Finished Section Carousel
+        CarouselSection(title = "Finished", books = finishedBooks, onHeaderClick = { onNavigateTo(NavDestination.Finished) }, onBookClick = onBookClick)
+        // DNF Section Carousel
+        CarouselSection(title = "DNF", books = dnfBooks, onHeaderClick = { onNavigateTo(NavDestination.DNF) }, onBookClick = onBookClick)
+        // Favourites Section Carousel
+        CarouselSection(title = "Favourites", books = favouriteBooks, onHeaderClick = { onNavigateTo(NavDestination.Favourites) }, onBookClick = onBookClick)
+    }
+}
 
-            // Carousel (Horizontal LazyRow) inspired by Kindle / ReadEra
+@Composable
+fun CarouselSection(
+    title: String,
+    books: List<Book>,
+    onHeaderClick: () -> Unit,
+    onBookClick: (Book) -> Unit
+) {
+    if (books.isNotEmpty()) {
+        Column(modifier = Modifier.padding(bottom = 20.dp)) {
+            // Clicking the category title/word itself leads to that section
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .clickable { onHeaderClick() },
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
                 items(books) { book ->
                     Column(
@@ -374,47 +423,159 @@ fun LibraryHomeScreen(books: List<Book>, onBookClick: (Book) -> Unit) {
 }
 
 @Composable
-fun BooksListScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) -> Unit) {
-    if (books.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No books found in this section.", style = MaterialTheme.typography.bodyLarge)
-        }
+fun LibraryGridScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) -> Unit) {
+    // Only downloaded books (Library status), only main genres or showing subgenre with main genre, sorted by date
+    var sortDescending by remember { mutableStateOf(true) }
+
+    val libraryBooks = books.filter { it.status == BookStatus.DOWNLOADED }
+    val sortedBooks = if (sortDescending) {
+        libraryBooks.sortedByDescending { it.date }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            items(books) { book ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .clickable { onBookClick(book) },
-                    elevation = CardDefaults.cardElevation(2.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+        libraryBooks.sortedBy { it.date }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Library (${sortedBooks.size})", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { sortDescending = !sortDescending }) {
+                Text(if (sortDescending) "Newest First ▾" else "Oldest First ▴")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (sortedBooks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No library books found.", style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            // 3x3 grid (3 columns fixed) that expands as long as it is
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(sortedBooks) { book ->
+                    val genreObj = genres.find { it.subId == book.genre }
+                    val genreDisplay = genreObj?.let { genre ->
+                        if (genre.mainId != null && genre.mainId != 0) {
+                            val mainObj = genres.find { it.subId == genre.mainId }
+                            if (mainObj != null) "${genre.name} (${mainObj.name})" else genre.name
+                        } else {
+                            genre.name
+                        }
+                    } ?: ""
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onBookClick(book) }
                     ) {
                         if (book.imgpath.isNotBlank()) {
                             AsyncImage(
                                 model = book.imgpath,
                                 contentDescription = book.title,
-                                modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(MaterialTheme.shapes.medium),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
                             Box(
-                                modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(book.author ?: "Unknown", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        if (genreDisplay.isNotBlank()) {
+                            Text(genreDisplay, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(book.title, style = MaterialTheme.typography.titleMedium)
-                            Text("Author: ${book.author ?: "Unknown"}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Status: ${book.status.value.uppercase()}", style = MaterialTheme.typography.labelMedium)
+@Composable
+fun BooksListScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) -> Unit) {
+    var sortDescending by remember { mutableStateOf(true) }
+    val sortedBooks = if (sortDescending) {
+        books.sortedByDescending { it.date }
+    } else {
+        books.sortedBy { it.date }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Books (${sortedBooks.size})", style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { sortDescending = !sortDescending }) {
+                Text(if (sortDescending) "Newest First ▾" else "Oldest First ▴")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (sortedBooks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No books found in this section.", style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(sortedBooks) { book ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .clickable { onBookClick(book) },
+                        elevation = CardDefaults.cardElevation(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (book.imgpath.isNotBlank()) {
+                                AsyncImage(
+                                    model = book.imgpath,
+                                    contentDescription = book.title,
+                                    modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(book.title, style = MaterialTheme.typography.titleMedium)
+                                Text("Author: ${book.author ?: "Unknown"}", style = MaterialTheme.typography.bodyMedium)
+                                Text("Status: ${book.status.value.uppercase()}", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -1281,12 +1442,17 @@ fun AddGenreDialog(
 fun MainScreenPreview() {
     BookBuddyTheme {
         Surface {
-            LibraryHomeScreen(
+            HomeScreen(
                 books = listOf(
                     Book(1, "The Shining", "Stephen King", 2, 4.5, "Chilling masterpiece!", BookStatus.READING, 0L, true, ""),
                     Book(2, "The Haunting of Hill House", "Shirley Jackson", 2, 4.0, "Classic ghost story.", BookStatus.DOWNLOADED, 0L, true, "")
                 ),
-                onBookClick = {}
+                genres = listOf(
+                    Genre(1, null, "Horror"),
+                    Genre(2, 1, "Psychological Horror")
+                ),
+                onBookClick = {},
+                onNavigateTo = {}
             )
         }
     }
