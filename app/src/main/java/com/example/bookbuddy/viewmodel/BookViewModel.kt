@@ -33,30 +33,34 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
     val allBookGenres: StateFlow<List<BookGenre>> = bookGenreDao.getAllBookGenres()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun insertBook(book: Book, genreId: Int) {
+    fun insertBook(book: Book, genreIds: List<Int>) {
         viewModelScope.launch {
             val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
             val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
             if (existingAuthor == null) {
-                authorDao.insertAuthor(Author(name = authorName, genre = genreId, magnum = null))
+                authorDao.insertAuthor(Author(name = authorName, genre = genreIds.firstOrNull() ?: -1, magnum = null))
             }
             val bookId = bookDao.insertBook(book.copy(author = authorName)).toInt()
-            if (genreId != -1) {
-                bookGenreDao.insertBookGenre(BookGenre(bookId = bookId, genreId = genreId))
+            for (gId in genreIds) {
+                bookGenreDao.insertBookGenre(BookGenre(bookId = bookId, genreId = gId))
             }
         }
     }
 
-    fun updateBook(book: Book, genreId: Int) {
+    fun updateBook(book: Book, genreIds: List<Int>) {
         viewModelScope.launch {
             val authorName = book.author?.ifBlank { "Unknown" } ?: "Unknown"
             val existingAuthor = authorDao.getAuthorByName(authorName).firstOrNull()
             if (existingAuthor == null) {
-                authorDao.insertAuthor(Author(name = authorName, genre = genreId, magnum = null))
+                authorDao.insertAuthor(Author(name = authorName, genre = genreIds.firstOrNull() ?: -1, magnum = null))
             }
             bookDao.updateBook(book.copy(author = authorName))
-            if (genreId != -1) {
-                bookGenreDao.insertBookGenre(BookGenre(bookId = book.id, genreId = genreId))
+            val oldGenres = bookGenreDao.getGenresForBook(book.id).firstOrNull() ?: emptyList()
+            for (oldG in oldGenres) {
+                bookGenreDao.deleteBookGenre(BookGenre(bookId = book.id, genreId = oldG))
+            }
+            for (gId in genreIds) {
+                bookGenreDao.insertBookGenre(BookGenre(bookId = book.id, genreId = gId))
             }
         }
     }

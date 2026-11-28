@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -35,10 +38,13 @@ import com.example.bookbuddy.database.entity.BookGenre
 import com.example.bookbuddy.database.entity.BookStatus
 import com.example.bookbuddy.database.entity.Genre
 import com.example.bookbuddy.ui.theme.BookBuddyTheme
+import com.example.bookbuddy.util.BookAnalyzer
+import com.example.bookbuddy.util.GenreCount
 import com.example.bookbuddy.util.ImageUtils
 import com.example.bookbuddy.viewmodel.BookViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -50,6 +56,7 @@ fun formatDate(millis: Long): String {
 sealed class NavDestination(val route: String, val title: String, val icon: ImageVector) {
     object Home : NavDestination("home", "Home", Icons.Default.Home)
     object Library : NavDestination("library", "Library", Icons.Default.Book)
+    object Statistics : NavDestination("statistics", "Statistics", Icons.Default.BarChart)
     object TBR : NavDestination("tbr", "TBR", Icons.Default.Bookmark)
     object Reading : NavDestination("reading", "Reading", Icons.Default.MenuBook)
     object Finished : NavDestination("finished", "Finished", Icons.Default.CheckCircle)
@@ -101,6 +108,7 @@ fun MainScreen(
                 val destinations = listOf(
                     NavDestination.Home,
                     NavDestination.Library,
+                    NavDestination.Statistics,
                     NavDestination.TBR,
                     NavDestination.Reading,
                     NavDestination.Finished,
@@ -220,6 +228,11 @@ fun MainScreen(
                             bookGenres = bookGenres,
                             onBookClick = { selectedBookForDetail = it }
                         )
+                        NavDestination.Statistics -> StatisticsScreen(
+                            books = books,
+                            genres = genres,
+                            bookGenres = bookGenres
+                        )
                         NavDestination.TBR -> BooksListScreen(books = books.filter { it.status == BookStatus.TBR }, genres = genres, bookGenres = bookGenres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Reading -> BooksListScreen(books = books.filter { it.status == BookStatus.READING }, genres = genres, bookGenres = bookGenres, onBookClick = { selectedBookForDetail = it })
                         NavDestination.Finished -> BooksListScreen(books = books.filter { it.status == BookStatus.FINISHED }, genres = genres, bookGenres = bookGenres, onBookClick = { selectedBookForDetail = it })
@@ -237,12 +250,12 @@ fun MainScreen(
                     genres = genres,
                     existingBooks = books,
                     onDismiss = { showAddBookDialog = false },
-                    onSaveRequest = { newBook, genreId ->
+                    onSaveRequest = { newBook, genreIds ->
                         val existing = books.find { it.title.equals(newBook.title, ignoreCase = true) }
                         if (existing != null) {
                             duplicateBookCandidate = Pair(newBook, existing)
                         } else {
-                            viewModel.insertBook(newBook, genreId)
+                            viewModel.insertBook(newBook, genreIds)
                             showAddBookDialog = false
                         }
                     }
@@ -255,8 +268,8 @@ fun MainScreen(
                     existingBook = existingBook,
                     onDismiss = { duplicateBookCandidate = null },
                     onConfirmSave = {
-                        val genreId = genres.find { it.subId == newBook.id }?.subId ?: -1
-                        viewModel.insertBook(newBook, genreId)
+                        val genreIds = bookGenres.filter { it.bookId == existingBook.id }.map { it.genreId }
+                        viewModel.insertBook(newBook, genreIds)
                         duplicateBookCandidate = null
                         showAddBookDialog = false
                     }
@@ -270,8 +283,8 @@ fun MainScreen(
                     genres = genres,
                     bookGenres = bookGenres,
                     onDismiss = { editingBook = null },
-                    onSave = { updatedBook, genreId ->
-                        viewModel.updateBook(updatedBook, genreId)
+                    onSave = { updatedBook, genreIds ->
+                        viewModel.updateBook(updatedBook, genreIds)
                         editingBook = null
                         selectedBookForDetail = updatedBook
                     }
@@ -362,6 +375,23 @@ fun MainScreen(
 }
 
 @Composable
+fun HomeSummaryCard(title: String, value: String) {
+    Card(
+        modifier = Modifier.width(110.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(text = title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     books: List<Book>,
     genres: List<Genre>,
@@ -369,6 +399,12 @@ fun HomeScreen(
     onBookClick: (Book) -> Unit,
     onNavigateTo: (NavDestination) -> Unit
 ) {
+    val availableYears = remember(books) { BookAnalyzer.getAvailableYears(books) }
+    val currentYear = availableYears.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+    val analysis = remember(books, bookGenres, genres, currentYear) {
+        BookAnalyzer.analyze(books, bookGenres, genres, currentYear)
+    }
+
     val readingBooks = books.filter { it.status == BookStatus.READING }
     val tbrBooks = books.filter { it.status == BookStatus.TBR }
     val dnfBooks = books.filter { it.status == BookStatus.DNF }
@@ -381,6 +417,17 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 16.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            HomeSummaryCard("Books Read", "${analysis.totalBooks}")
+            HomeSummaryCard("Pages Read", "${analysis.totalPages}")
+            HomeSummaryCard("Top Genre", analysis.topGenre)
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         CarouselSection(title = "Reading", books = readingBooks, onHeaderClick = { onNavigateTo(NavDestination.Reading) }, onBookClick = onBookClick)
         CarouselSection(title = "TBR", books = tbrBooks, onHeaderClick = { onNavigateTo(NavDestination.TBR) }, onBookClick = onBookClick)
         CarouselSection(title = "Finished", books = finishedBooks, onHeaderClick = { onNavigateTo(NavDestination.Finished) }, onBookClick = onBookClick)
@@ -547,6 +594,267 @@ fun LibraryGridScreen(books: List<Book>, genres: List<Genre>, bookGenres: List<B
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun GenrePieChart(
+    genreDistribution: List<GenreCount>,
+    modifier: Modifier = Modifier
+) {
+    if (genreDistribution.isEmpty()) {
+        Text("No genre data available for this year.", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+
+    val totalCount = genreDistribution.sumOf { it.count }
+    if (totalCount == 0) {
+        Text("No genre data available for this year.", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+
+    val colors = listOf(
+        Color(0xFFB71C1C),
+        Color(0xFF880E4F),
+        Color(0xFF4A148C),
+        Color(0xFF1A237E),
+        Color(0xFF0D47A1),
+        Color(0xFF004D40),
+        Color(0xFF1B5E20),
+        Color(0xFFE65100),
+        Color(0xFF3E2723)
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Canvas(modifier = Modifier.size(180.dp)) {
+            var startAngle = -90f
+            genreDistribution.forEachIndexed { index, item ->
+                val sweepAngle = (item.count.toFloat() / totalCount.toFloat()) * 360f
+                val color = colors[index % colors.size]
+                drawArc(
+                    color = color,
+                    startAngle = startAngle,
+                    sweepAngle = sweepAngle,
+                    useCenter = true,
+                    size = Size(size.width, size.height)
+                )
+                startAngle += sweepAngle
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            genreDistribution.forEachIndexed { index, item ->
+                val color = colors[index % colors.size]
+                val percentage = (item.count.toFloat() / totalCount.toFloat()) * 100f
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .background(color)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(item.genreName, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(
+                        "${item.count} books (%.1f%%)".format(percentage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatisticsScreen(
+    books: List<Book>,
+    genres: List<Genre>,
+    bookGenres: List<BookGenre>
+) {
+    val availableYears = remember(books) { BookAnalyzer.getAvailableYears(books) }
+    var selectedYear by remember { mutableStateOf(availableYears.firstOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)) }
+
+    val analysis = remember(books, bookGenres, genres, selectedYear) {
+        BookAnalyzer.analyze(books, bookGenres, genres, selectedYear)
+    }
+
+    var metricToggle by remember { mutableStateOf(true) } // true = books, false = pages
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Statistics ($selectedYear)", style = MaterialTheme.typography.titleLarge)
+            ScrollableTabRow(
+                selectedTabIndex = availableYears.indexOf(selectedYear).coerceAtLeast(0),
+                edgePadding = 0.dp
+            ) {
+                availableYears.forEach { year ->
+                    Tab(
+                        selected = selectedYear == year,
+                        onClick = { selectedYear = year },
+                        text = { Text("$year") }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            HomeSummaryCard("Books", "${analysis.totalBooks}")
+            HomeSummaryCard("Pages", "${analysis.totalPages}")
+            HomeSummaryCard("Top Genre", analysis.topGenre)
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Diagram 1: Genre Distribution Pie Chart
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Diagram 1: Genre Distribution Pie Chart ($selectedYear)", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(16.dp))
+                GenrePieChart(genreDistribution = analysis.genreDistribution)
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Most Popular Genre by Month:", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(8.dp))
+                analysis.monthlyData.forEach { mData ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(mData.monthName, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (mData.topGenre != "None") mData.topGenre else "No books", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Diagram 2: Column Chart for Books Read vs Pages Read by Month (with Toggle button)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Diagram 2: Monthly Breakdown", style = MaterialTheme.typography.titleMedium)
+                    Row {
+                        FilterChip(
+                            selected = metricToggle,
+                            onClick = { metricToggle = true },
+                            label = { Text("Books") }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilterChip(
+                            selected = !metricToggle,
+                            onClick = { metricToggle = false },
+                            label = { Text("Pages") }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                val maxVal = (if (metricToggle) analysis.monthlyData.maxOfOrNull { it.booksRead } else analysis.monthlyData.maxOfOrNull { it.pagesRead }) ?: 1
+                val maxLimit = if (maxVal == 0) 1 else maxVal
+
+                analysis.monthlyData.forEach { mData ->
+                    val value = if (metricToggle) mData.booksRead else mData.pagesRead
+                    val fraction = (value.toFloat() / maxLimit).coerceIn(0f, 1f)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(mData.monthName.take(3), modifier = Modifier.width(40.dp), style = MaterialTheme.typography.bodySmall)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(20.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(fraction)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("$value", modifier = Modifier.width(30.dp), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Diagram 3: Monthly Reading Activity Distribution
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Diagram 3: Monthly Reading Volume", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Overview of reading volume and activity across all months of $selectedYear.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+                analysis.monthlyData.forEach { mData ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(mData.monthName, style = MaterialTheme.typography.bodyMedium)
+                        Text("${mData.booksRead} books | ${mData.pagesRead} pages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Suggestions at the end
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Suggestions for Data Analysis", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("• **Reading Velocity**: Estimate finishing dates based on average pages read per day.", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("• **Author Diversity**: Track unique authors explored per quarter.", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("• **Completion vs DNF**: Analyze finished vs abandoned books.", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("• **Genre Rating Correlation**: Identify which genres get your highest average ratings.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -907,6 +1215,11 @@ fun BookDetailScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Pages:", style = MaterialTheme.typography.bodyMedium)
+                    Text("${book.pages}", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Status:", style = MaterialTheme.typography.bodyMedium)
                     Text(book.status.value.uppercase(), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -1107,16 +1420,16 @@ fun AddBookDialog(
     genres: List<Genre>,
     existingBooks: List<Book>,
     onDismiss: () -> Unit,
-    onSaveRequest: (Book, Int) -> Unit
+    onSaveRequest: (Book, List<Int>) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var authorInput by remember { mutableStateOf("") }
     var authorExpanded by remember { mutableStateOf(false) }
 
-    var selectedGenre by remember { mutableStateOf<Genre?>(genres.find { it.subId == 1 } ?: genres.firstOrNull()) }
-    var genreExpanded by remember { mutableStateOf(false) }
+    val selectedGenreIds = remember { mutableStateListOf<Int>(1) }
 
+    var pagesStr by remember { mutableStateOf("") }
     var review by remember { mutableStateOf("") }
     var rating by remember { mutableStateOf(4.0) }
     var status by remember { mutableStateOf(BookStatus.DOWNLOADED) }
@@ -1190,49 +1503,38 @@ fun AddBookDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                ExposedDropdownMenuBox(
-                    expanded = genreExpanded,
-                    onExpandedChange = { genreExpanded = !genreExpanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val currentGenreLabel = selectedGenre?.let { genre ->
-                        if (genre.mainId != null && genre.mainId != 0) {
-                            val parent = genres.find { it.subId == genre.mainId }
-                            if (parent != null) "${genre.name} (${parent.name})" else genre.name
-                        } else {
-                            genre.name
-                        }
-                    } ?: "Select Genre"
-
-                    OutlinedTextField(
-                        value = currentGenreLabel,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Genre") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = genreExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = genreExpanded,
-                        onDismissRequest = { genreExpanded = false }
+                // Multi-Genre Selection
+                Text("Select Genres", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                genres.forEach { genre ->
+                    val isChecked = genre.subId in selectedGenreIds
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable {
+                            if (isChecked) selectedGenreIds.remove(genre.subId)
+                            else selectedGenreIds.add(genre.subId)
+                        }.fillMaxWidth().padding(vertical = 2.dp)
                     ) {
-                        genres.forEach { genre ->
-                            val label = if (genre.mainId != null && genre.mainId != 0) {
-                                val parent = genres.find { it.subId == genre.mainId }
-                                if (parent != null) "${genre.name} (${parent.name})" else genre.name
-                            } else {
-                                genre.name
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = { checked ->
+                                if (checked) selectedGenreIds.add(genre.subId)
+                                else selectedGenreIds.remove(genre.subId)
                             }
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    selectedGenre = genre
-                                    genreExpanded = false
-                                }
-                            )
-                        }
+                        )
+                        Text(genre.name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = pagesStr,
+                    onValueChange = { pagesStr = it },
+                    label = { Text("Pages (Int)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1305,6 +1607,7 @@ fun AddBookDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
+                        val pages = pagesStr.toIntOrNull() ?: 0
                         onSaveRequest(
                             Book(
                                 id = 0,
@@ -1312,12 +1615,13 @@ fun AddBookDialog(
                                 author = authorInput.ifBlank { "Unknown" }.trim(),
                                 rating = rating,
                                 review = review.ifBlank { null },
+                                pages = pages,
                                 status = status,
                                 date = dateMillis,
                                 favourite = favourite,
                                 imgpath = imagePath
                             ),
-                            selectedGenre?.subId ?: -1
+                            selectedGenreIds.toList()
                         )
                     }
                 }
@@ -1339,17 +1643,17 @@ fun EditBookDialog(
     genres: List<Genre>,
     bookGenres: List<BookGenre>,
     onDismiss: () -> Unit,
-    onSave: (Book, Int) -> Unit
+    onSave: (Book, List<Int>) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(book.title) }
     var authorInput by remember { mutableStateOf(book.author ?: "Unknown") }
     var authorExpanded by remember { mutableStateOf(false) }
 
-    val currentGenreId = bookGenres.find { it.bookId == book.id }?.genreId ?: -1
-    var selectedGenre by remember { mutableStateOf<Genre?>(genres.find { it.subId == currentGenreId } ?: genres.firstOrNull()) }
-    var genreExpanded by remember { mutableStateOf(false) }
+    val currentGenreIds = bookGenres.filter { it.bookId == book.id }.map { it.genreId }
+    val selectedGenreIds = remember { mutableStateListOf<Int>().apply { addAll(currentGenreIds) } }
 
+    var pagesStr by remember { mutableStateOf(book.pages.toString()) }
     var review by remember { mutableStateOf(book.review ?: "") }
     var rating by remember { mutableStateOf(book.rating ?: 4.0) }
     var status by remember { mutableStateOf(book.status) }
@@ -1423,49 +1727,38 @@ fun EditBookDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                ExposedDropdownMenuBox(
-                    expanded = genreExpanded,
-                    onExpandedChange = { genreExpanded = !genreExpanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val currentGenreLabel = selectedGenre?.let { genre ->
-                        if (genre.mainId != null && genre.mainId != 0) {
-                            val parent = genres.find { it.subId == genre.mainId }
-                            if (parent != null) "${genre.name} (${parent.name})" else genre.name
-                        } else {
-                            genre.name
-                        }
-                    } ?: "Select Genre"
-
-                    OutlinedTextField(
-                        value = currentGenreLabel,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Genre") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = genreExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = genreExpanded,
-                        onDismissRequest = { genreExpanded = false }
+                // Multi-Genre Selection
+                Text("Select Genres", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                genres.forEach { genre ->
+                    val isChecked = genre.subId in selectedGenreIds
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable {
+                            if (isChecked) selectedGenreIds.remove(genre.subId)
+                            else selectedGenreIds.add(genre.subId)
+                        }.fillMaxWidth().padding(vertical = 2.dp)
                     ) {
-                        genres.forEach { genre ->
-                            val label = if (genre.mainId != null && genre.mainId != 0) {
-                                val parent = genres.find { it.subId == genre.mainId }
-                                if (parent != null) "${genre.name} (${parent.name})" else genre.name
-                            } else {
-                                genre.name
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = { checked ->
+                                if (checked) selectedGenreIds.add(genre.subId)
+                                else selectedGenreIds.remove(genre.subId)
                             }
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    selectedGenre = genre
-                                    genreExpanded = false
-                                }
-                            )
-                        }
+                        )
+                        Text(genre.name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = pagesStr,
+                    onValueChange = { pagesStr = it },
+                    label = { Text("Pages (Int)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1538,18 +1831,20 @@ fun EditBookDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
+                        val pages = pagesStr.toIntOrNull() ?: book.pages
                         onSave(
                             book.copy(
                                 title = title.trim(),
                                 author = authorInput.ifBlank { "Unknown" }.trim(),
                                 rating = rating,
                                 review = review.ifBlank { null },
+                                pages = pages,
                                 status = status,
                                 date = dateMillis,
                                 favourite = favourite,
                                 imgpath = imagePath
                             ),
-                            selectedGenre?.subId ?: -1
+                            selectedGenreIds.toList()
                         )
                     }
                 }
@@ -1812,8 +2107,8 @@ fun MainScreenPreview() {
         Surface {
             HomeScreen(
                 books = listOf(
-                    Book(1, "The Shining", "Stephen King", 4.5, "Chilling masterpiece!", BookStatus.READING, 0L, true, ""),
-                    Book(2, "The Haunting of Hill House", "Shirley Jackson", 4.0, "Classic ghost story.", BookStatus.DOWNLOADED, 0L, true, "")
+                    Book(1, "The Shining", "Stephen King", 4.5, "Chilling masterpiece!", 450, BookStatus.READING, 0L, true, ""),
+                    Book(2, "The Haunting of Hill House", "Shirley Jackson", 4.0, "Classic ghost story.", 320, BookStatus.DOWNLOADED, 0L, true, "")
                 ),
                 genres = listOf(
                     Genre(1, null, "Horror"),
