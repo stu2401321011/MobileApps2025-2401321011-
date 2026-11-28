@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +35,7 @@ import com.example.bookbuddy.viewmodel.BookViewModel
 import kotlinx.coroutines.launch
 
 sealed class NavDestination(val route: String, val title: String, val icon: ImageVector) {
-    object AllBooks : NavDestination("all_books", "All Books", Icons.Default.Book)
+    object Library : NavDestination("library", "Library", Icons.Default.Book)
     object Downloads : NavDestination("downloads", "Downloads", Icons.Default.Download)
     object TBR : NavDestination("tbr", "TBR", Icons.Default.Bookmark)
     object Reading : NavDestination("reading", "Reading", Icons.Default.MenuBook)
@@ -49,16 +51,21 @@ sealed class NavDestination(val route: String, val title: String, val icon: Imag
 fun MainScreen(viewModel: BookViewModel = viewModel()) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.AllBooks) }
+    var currentDestination by remember { mutableStateOf<NavDestination>(NavDestination.Library) }
 
     val books by viewModel.allBooks.collectAsState()
     val authors by viewModel.allAuthors.collectAsState()
     val genres by viewModel.allGenres.collectAsState()
 
     var showAddBookDialog by remember { mutableStateOf(false) }
+    var selectedBookForDetail by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     var showAddAuthorDialog by remember { mutableStateOf(false) }
     var showAddGenreDialog by remember { mutableStateOf(false) }
+
+    var duplicateBookCandidate by remember { mutableStateOf<Pair<Book, Book>?>(null) }
+    var duplicateAuthorCandidate by remember { mutableStateOf<String?>(null) }
+    var duplicateGenreCandidate by remember { mutableStateOf<String?>(null) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -68,7 +75,7 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                 Text("BookBuddy Menu", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
                 HorizontalDivider()
                 val destinations = listOf(
-                    NavDestination.AllBooks,
+                    NavDestination.Library,
                     NavDestination.Downloads,
                     NavDestination.TBR,
                     NavDestination.Reading,
@@ -85,6 +92,7 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                         selected = currentDestination == destination,
                         onClick = {
                             currentDestination = destination
+                            selectedBookForDetail = null
                             scope.launch { drawerState.close() }
                         },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
@@ -96,32 +104,51 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(currentDestination.title) },
+                    title = { Text(selectedBookForDetail?.title ?: currentDestination.title) },
                     navigationIcon = {
                         IconButton(onClick = {
-                            scope.launch {
-                                if (drawerState.isClosed) drawerState.open() else drawerState.close()
+                            if (selectedBookForDetail != null) {
+                                selectedBookForDetail = null
+                            } else {
+                                scope.launch {
+                                    if (drawerState.isClosed) drawerState.open() else drawerState.close()
+                                }
                             }
                         }) {
-                            Icon(Icons.Default.Menu, contentDescription = "Open Menu")
+                            Icon(
+                                if (selectedBookForDetail != null) Icons.Default.ArrowBack else Icons.Default.Menu,
+                                contentDescription = if (selectedBookForDetail != null) "Back" else "Open Menu"
+                            )
                         }
                     },
                     actions = {
-                        when (currentDestination) {
-                            NavDestination.Authors -> {
-                                IconButton(onClick = { showAddAuthorDialog = true }) {
-                                    Icon(Icons.Default.Add, contentDescription = "Add Author")
+                        if (selectedBookForDetail == null) {
+                            when (currentDestination) {
+                                NavDestination.Authors -> {
+                                    IconButton(onClick = { showAddAuthorDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = "Add Author")
+                                    }
+                                }
+                                NavDestination.Genres -> {
+                                    IconButton(onClick = { showAddGenreDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = "Add Genre")
+                                    }
+                                }
+                                else -> {
+                                    IconButton(onClick = { showAddBookDialog = true }) {
+                                        Icon(Icons.Default.Add, contentDescription = "Add Book")
+                                    }
                                 }
                             }
-                            NavDestination.Genres -> {
-                                IconButton(onClick = { showAddGenreDialog = true }) {
-                                    Icon(Icons.Default.Add, contentDescription = "Add Genre")
-                                }
+                        } else {
+                            IconButton(onClick = { editingBook = selectedBookForDetail }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Book")
                             }
-                            else -> {
-                                IconButton(onClick = { showAddBookDialog = true }) {
-                                    Icon(Icons.Default.Add, contentDescription = "Add Book")
-                                }
+                            IconButton(onClick = {
+                                selectedBookForDetail?.let { viewModel.deleteBook(it) }
+                                selectedBookForDetail = null
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete Book", tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     },
@@ -133,16 +160,28 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
             }
         ) { innerPadding ->
             Box(modifier = Modifier.padding(innerPadding)) {
-                when (currentDestination) {
-                    NavDestination.AllBooks -> BooksListScreen(books = books, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.Downloads -> BooksListScreen(books = books.filter { it.status == BookStatus.DOWNLOADED }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.TBR -> BooksListScreen(books = books.filter { it.status == BookStatus.TBR }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.Reading -> BooksListScreen(books = books.filter { it.status == BookStatus.READING }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.Finished -> BooksListScreen(books = books.filter { it.status == BookStatus.FINISHED }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.DNF -> BooksListScreen(books = books.filter { it.status == BookStatus.DNF }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.Favourites -> BooksListScreen(books = books.filter { it.favourite }, genres = genres, onEditBook = { editingBook = it }, onDeleteBook = { viewModel.deleteBook(it) })
-                    NavDestination.Authors -> AuthorsScreen(authors = authors, genres = genres, onShowAddAuthor = { showAddAuthorDialog = true })
-                    NavDestination.Genres -> GenresScreen(genres = genres, onShowAddGenre = { showAddGenreDialog = true })
+                if (selectedBookForDetail != null) {
+                    BookDetailScreen(
+                        book = selectedBookForDetail!!,
+                        genres = genres,
+                        onEdit = { editingBook = selectedBookForDetail },
+                        onDelete = {
+                            viewModel.deleteBook(it)
+                            selectedBookForDetail = null
+                        }
+                    )
+                } else {
+                    when (currentDestination) {
+                        NavDestination.Library -> LibraryHomeScreen(books = books, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Downloads -> BooksListScreen(books = books.filter { it.status == BookStatus.DOWNLOADED }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.TBR -> BooksListScreen(books = books.filter { it.status == BookStatus.TBR }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Reading -> BooksListScreen(books = books.filter { it.status == BookStatus.READING }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Finished -> BooksListScreen(books = books.filter { it.status == BookStatus.FINISHED }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.DNF -> BooksListScreen(books = books.filter { it.status == BookStatus.DNF }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Favourites -> BooksListScreen(books = books.filter { it.favourite }, genres = genres, onBookClick = { selectedBookForDetail = it })
+                        NavDestination.Authors -> AuthorsScreen(authors = authors, genres = genres, onShowAddAuthor = { showAddAuthorDialog = true })
+                        NavDestination.Genres -> GenresScreen(genres = genres, onShowAddGenre = { showAddGenreDialog = true })
+                    }
                 }
             }
 
@@ -150,9 +189,28 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                 AddBookDialog(
                     authors = authors,
                     genres = genres,
+                    existingBooks = books,
                     onDismiss = { showAddBookDialog = false },
-                    onSave = { newBook ->
+                    onSaveRequest = { newBook ->
+                        val existing = books.find { it.title.equals(newBook.title, ignoreCase = true) }
+                        if (existing != null) {
+                            duplicateBookCandidate = Pair(newBook, existing)
+                        } else {
+                            viewModel.insertBook(newBook)
+                            showAddBookDialog = false
+                        }
+                    }
+                )
+            }
+
+            duplicateBookCandidate?.let { (newBook, existingBook) ->
+                DuplicateBookDialog(
+                    newBook = newBook,
+                    existingBook = existingBook,
+                    onDismiss = { duplicateBookCandidate = null },
+                    onConfirmSave = {
                         viewModel.insertBook(newBook)
+                        duplicateBookCandidate = null
                         showAddBookDialog = false
                     }
                 )
@@ -167,6 +225,7 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                     onSave = { updatedBook ->
                         viewModel.updateBook(updatedBook)
                         editingBook = null
+                        selectedBookForDetail = updatedBook
                     }
                 )
             }
@@ -174,10 +233,33 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
             if (showAddAuthorDialog) {
                 AddAuthorDialog(
                     genres = genres,
+                    existingAuthors = authors,
                     onDismiss = { showAddAuthorDialog = false },
-                    onSave = { newAuthor ->
-                        viewModel.insertAuthor(newAuthor)
-                        showAddAuthorDialog = false
+                    onSaveRequest = { newAuthor ->
+                        if (authors.any { it.name.equals(newAuthor.name, ignoreCase = true) }) {
+                            duplicateAuthorCandidate = newAuthor.name
+                        } else {
+                            viewModel.insertAuthor(newAuthor)
+                            showAddAuthorDialog = false
+                        }
+                    }
+                )
+            }
+
+            duplicateAuthorCandidate?.let { authorName ->
+                AlertDialog(
+                    onDismissRequest = { duplicateAuthorCandidate = null },
+                    title = { Text("Duplicate Author") },
+                    text = { Text("An author named '$authorName' already exists. Are you sure you want to add/save this author again?") },
+                    confirmButton = {
+                        Button(onClick = {
+                            viewModel.insertAuthor(Author(name = authorName, genre = -1, magnum = null))
+                            duplicateAuthorCandidate = null
+                            showAddAuthorDialog = false
+                        }) { Text("Yes, Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { duplicateAuthorCandidate = null }) { Text("Cancel") }
                     }
                 )
             }
@@ -186,9 +268,32 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
                 AddGenreDialog(
                     genres = genres,
                     onDismiss = { showAddGenreDialog = false },
-                    onSave = { newGenre ->
-                        viewModel.insertGenre(newGenre)
-                        showAddGenreDialog = false
+                    onSaveRequest = { newGenre ->
+                        if (genres.any { it.name.equals(newGenre.name, ignoreCase = true) }) {
+                            duplicateGenreCandidate = newGenre.name
+                        } else {
+                            viewModel.insertGenre(newGenre)
+                            showAddGenreDialog = false
+                        }
+                    }
+                )
+            }
+
+            duplicateGenreCandidate?.let { genreName ->
+                AlertDialog(
+                    onDismissRequest = { duplicateGenreCandidate = null },
+                    title = { Text("Duplicate Genre") },
+                    text = { Text("A genre named '$genreName' already exists. Are you sure you want to add/save this genre again?") },
+                    confirmButton = {
+                        Button(onClick = {
+                            val newSubId = (System.currentTimeMillis() % 100000).toInt()
+                            viewModel.insertGenre(Genre(subId = newSubId, mainId = null, name = genreName))
+                            duplicateGenreCandidate = null
+                            showAddGenreDialog = false
+                        }) { Text("Yes, Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { duplicateGenreCandidate = null }) { Text("Cancel") }
                     }
                 )
             }
@@ -197,12 +302,79 @@ fun MainScreen(viewModel: BookViewModel = viewModel()) {
 }
 
 @Composable
-fun BooksListScreen(
-    books: List<Book>,
-    genres: List<Genre>,
-    onEditBook: (Book) -> Unit,
-    onDeleteBook: (Book) -> Unit
-) {
+fun LibraryHomeScreen(books: List<Book>, onBookClick: (Book) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Library", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 16.dp))
+
+        if (books.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No books in library. Tap '+' to add books.", style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            Text("Recent / All Books", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Carousel (Horizontal LazyRow) inspired by Kindle / ReadEra
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp)
+            ) {
+                items(books) { book ->
+                    Column(
+                        modifier = Modifier
+                            .width(130.dp)
+                            .clickable { onBookClick(book) }
+                    ) {
+                        if (book.imgpath.isNotBlank()) {
+                            AsyncImage(
+                                model = book.imgpath,
+                                contentDescription = book.title,
+                                modifier = Modifier
+                                    .width(130.dp)
+                                    .height(180.dp)
+                                    .clip(MaterialTheme.shapes.medium),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(130.dp)
+                                    .height(180.dp)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Title under img, nothing more
+                        Text(
+                            text = book.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // Author under title, nothing more
+                        Text(
+                            text = book.author ?: "Unknown",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BooksListScreen(books: List<Book>, genres: List<Genre>, onBookClick: (Book) -> Unit) {
     if (books.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("No books found in this section.", style = MaterialTheme.typography.bodyLarge)
@@ -210,19 +382,12 @@ fun BooksListScreen(
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             items(books) { book ->
-                val genreObj = genres.find { it.subId == book.genre }
-                val genreDisplay = genreObj?.let { genre ->
-                    if (genre.mainId != null && genre.mainId != 0) {
-                        val mainObj = genres.find { it.subId == genre.mainId }
-                        if (mainObj != null) "${genre.name} (${mainObj.name})" else genre.name
-                    } else {
-                        genre.name
-                    }
-                } ?: "Unassigned"
-
                 Card(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    elevation = CardDefaults.cardElevation(4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .clickable { onBookClick(book) },
+                    elevation = CardDefaults.cardElevation(2.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp).fillMaxWidth(),
@@ -232,12 +397,12 @@ fun BooksListScreen(
                             AsyncImage(
                                 model = book.imgpath,
                                 contentDescription = book.title,
-                                modifier = Modifier.size(72.dp).clip(MaterialTheme.shapes.small),
+                                modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
                             Box(
-                                modifier = Modifier.size(72.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
+                                modifier = Modifier.size(64.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -247,27 +412,9 @@ fun BooksListScreen(
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(book.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                if (book.favourite) {
-                                    Icon(Icons.Default.Favorite, contentDescription = "Favourite", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                }
-                            }
+                            Text(book.title, style = MaterialTheme.typography.titleMedium)
                             Text("Author: ${book.author ?: "Unknown"}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Genre: $genreDisplay", style = MaterialTheme.typography.bodySmall)
                             Text("Status: ${book.status.value.uppercase()}", style = MaterialTheme.typography.labelMedium)
-                            if (book.rating != null) {
-                                Text("Rating: ${book.rating} / 5", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-
-                        Row {
-                            IconButton(onClick = { onEditBook(book) }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Book", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = { onDeleteBook(book) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Book", tint = MaterialTheme.colorScheme.error)
-                            }
                         }
                     }
                 }
@@ -327,13 +474,210 @@ fun GenresScreen(genres: List<Genre>, onShowAddGenre: () -> Unit) {
     }
 }
 
+@Composable
+fun BookDetailScreen(
+    book: Book,
+    genres: List<Genre>,
+    onEdit: () -> Unit,
+    onDelete: (Book) -> Unit
+) {
+    val genreObj = genres.find { it.subId == book.genre }
+    val genreDisplay = genreObj?.let { genre ->
+        if (genre.mainId != null && genre.mainId != 0) {
+            val mainObj = genres.find { it.subId == genre.mainId }
+            if (mainObj != null) "${genre.name} (${mainObj.name})" else genre.name
+        } else {
+            genre.name
+        }
+    } ?: "Unassigned"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (book.imgpath.isNotBlank()) {
+            AsyncImage(
+                model = book.imgpath,
+                contentDescription = book.title,
+                modifier = Modifier
+                    .width(180.dp)
+                    .height(260.dp)
+                    .clip(MaterialTheme.shapes.medium),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .width(180.dp)
+                    .height(260.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(64.dp))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(book.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("by ${book.author ?: "Unknown"}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        StarRatingDisplay(rating = book.rating)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Genre:", style = MaterialTheme.typography.bodyMedium)
+                    Text(genreDisplay, style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Status:", style = MaterialTheme.typography.bodyMedium)
+                    Text(book.status.value.uppercase(), style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Favourite:", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (book.favourite) "Yes" else "No", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        if (!book.review.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Review", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(book.review, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Button(onClick = onEdit, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Edit, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Edit")
+            }
+            OutlinedButton(onClick = { onDelete(book) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Icon(Icons.Default.Delete, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Delete")
+            }
+        }
+    }
+}
+
+@Composable
+fun StarRatingDisplay(rating: Double?, modifier: Modifier = Modifier) {
+    val score = rating ?: 0.0
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        for (i in 1..5) {
+            val icon = when {
+                score >= i -> Icons.Default.Star
+                score >= i - 0.5 -> Icons.Default.Star
+                else -> Icons.Default.StarBorder
+            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        if (rating != null && rating > 0) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = "%.1f".format(rating), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+fun StarRatingSelector(rating: Double, onRatingChanged: (Double) -> Unit) {
+    Column {
+        Text("Rating: %.1f".format(rating), style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            for (i in 1..5) {
+                IconButton(
+                    onClick = {
+                        val newRating = if (rating == i.toDouble()) i.toDouble() - 0.5 else i.toDouble()
+                        onRatingChanged(newRating.coerceIn(0.0, 5.0))
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    val icon = if (rating >= i) Icons.Default.Star else Icons.Default.StarBorder
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = "$i stars",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DuplicateBookDialog(
+    newBook: Book,
+    existingBook: Book,
+    onDismiss: () -> Unit,
+    onConfirmSave: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Duplicate Book Found") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text("A book titled '${existingBook.title}' by ${existingBook.author} already exists.")
+                Spacer(modifier = Modifier.height(12.dp))
+                if (existingBook.imgpath.isNotBlank()) {
+                    AsyncImage(
+                        model = existingBook.imgpath,
+                        contentDescription = existingBook.title,
+                        modifier = Modifier.size(100.dp).clip(MaterialTheme.shapes.small),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.size(100.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Are you sure you want to add this book again?", style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirmSave) { Text("Yes, Save Anyway") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddBookDialog(
     authors: List<Author>,
     genres: List<Genre>,
+    existingBooks: List<Book>,
     onDismiss: () -> Unit,
-    onSave: (Book) -> Unit
+    onSaveRequest: (Book) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
@@ -344,7 +688,7 @@ fun AddBookDialog(
     var genreExpanded by remember { mutableStateOf(false) }
 
     var review by remember { mutableStateOf("") }
-    var ratingStr by remember { mutableStateOf("") }
+    var rating by remember { mutableStateOf(4.0) }
     var status by remember { mutableStateOf(BookStatus.DOWNLOADED) }
     var statusExpanded by remember { mutableStateOf(false) }
     var favourite by remember { mutableStateOf(false) }
@@ -490,24 +834,18 @@ fun AddBookDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(12.dp))
+
+                StarRatingSelector(rating = rating, onRatingChanged = { rating = it })
+
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = ratingStr,
-                        onValueChange = { ratingStr = it },
-                        label = { Text("Rating (0-5)") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(top = 8.dp)
-                    ) {
-                        Checkbox(checked = favourite, onCheckedChange = { favourite = it })
-                        Text("Favourite", style = MaterialTheme.typography.bodyMedium)
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Checkbox(checked = favourite, onCheckedChange = { favourite = it })
+                    Text("Favourite", style = MaterialTheme.typography.bodyMedium)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -532,8 +870,7 @@ fun AddBookDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
-                        val rating = ratingStr.toDoubleOrNull()
-                        onSave(
+                        onSaveRequest(
                             Book(
                                 id = 0,
                                 title = title.trim(),
@@ -577,7 +914,7 @@ fun EditBookDialog(
     var genreExpanded by remember { mutableStateOf(false) }
 
     var review by remember { mutableStateOf(book.review ?: "") }
-    var ratingStr by remember { mutableStateOf(book.rating?.toString() ?: "") }
+    var rating by remember { mutableStateOf(book.rating ?: 4.0) }
     var status by remember { mutableStateOf(book.status) }
     var statusExpanded by remember { mutableStateOf(false) }
     var favourite by remember { mutableStateOf(book.favourite) }
@@ -723,24 +1060,18 @@ fun EditBookDialog(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(12.dp))
+
+                StarRatingSelector(rating = rating, onRatingChanged = { rating = it })
+
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = ratingStr,
-                        onValueChange = { ratingStr = it },
-                        label = { Text("Rating (0-5)") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(top = 8.dp)
-                    ) {
-                        Checkbox(checked = favourite, onCheckedChange = { favourite = it })
-                        Text("Favourite", style = MaterialTheme.typography.bodyMedium)
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Checkbox(checked = favourite, onCheckedChange = { favourite = it })
+                    Text("Favourite", style = MaterialTheme.typography.bodyMedium)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -765,7 +1096,6 @@ fun EditBookDialog(
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
-                        val rating = ratingStr.toDoubleOrNull()
                         onSave(
                             book.copy(
                                 title = title.trim(),
@@ -794,8 +1124,9 @@ fun EditBookDialog(
 @Composable
 fun AddAuthorDialog(
     genres: List<Genre>,
+    existingAuthors: List<Author>,
     onDismiss: () -> Unit,
-    onSave: (Author) -> Unit
+    onSaveRequest: (Author) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var selectedGenre by remember { mutableStateOf<Genre?>(genres.find { it.subId == 1 } ?: genres.firstOrNull()) }
@@ -850,7 +1181,7 @@ fun AddAuthorDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank()) {
-                        onSave(Author(name = name.trim(), genre = selectedGenre?.subId ?: -1, magnum = null))
+                        onSaveRequest(Author(name = name.trim(), genre = selectedGenre?.subId ?: -1, magnum = null))
                     }
                 }
             ) {
@@ -868,7 +1199,7 @@ fun AddAuthorDialog(
 fun AddGenreDialog(
     genres: List<Genre>,
     onDismiss: () -> Unit,
-    onSave: (Genre) -> Unit
+    onSaveRequest: (Genre) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var selectedParentGenre by remember { mutableStateOf<Genre?>(null) }
@@ -932,7 +1263,7 @@ fun AddGenreDialog(
                     if (name.isNotBlank()) {
                         val newSubId = (System.currentTimeMillis() % 100000).toInt()
                         val mainId = selectedParentGenre?.subId
-                        onSave(Genre(subId = newSubId, mainId = mainId, name = name.trim()))
+                        onSaveRequest(Genre(subId = newSubId, mainId = mainId, name = name.trim()))
                     }
                 }
             ) {
@@ -950,17 +1281,12 @@ fun AddGenreDialog(
 fun MainScreenPreview() {
     BookBuddyTheme {
         Surface {
-            BooksListScreen(
+            LibraryHomeScreen(
                 books = listOf(
-                    Book(1, "The Shining", "Stephen King", 2, 4.8, "Chilling masterpiece!", BookStatus.READING, 0L, true, ""),
-                    Book(2, "The Haunting of Hill House", "Shirley Jackson", 2, 4.7, "Classic ghost story.", BookStatus.DOWNLOADED, 0L, true, "")
+                    Book(1, "The Shining", "Stephen King", 2, 4.5, "Chilling masterpiece!", BookStatus.READING, 0L, true, ""),
+                    Book(2, "The Haunting of Hill House", "Shirley Jackson", 2, 4.0, "Classic ghost story.", BookStatus.DOWNLOADED, 0L, true, "")
                 ),
-                genres = listOf(
-                    Genre(1, null, "Horror"),
-                    Genre(2, 1, "Psychological Horror")
-                ),
-                onEditBook = {},
-                onDeleteBook = {}
+                onBookClick = {}
             )
         }
     }
