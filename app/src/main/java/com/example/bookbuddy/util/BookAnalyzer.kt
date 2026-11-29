@@ -44,6 +44,14 @@ data class YearAnalysis(
 )
 
 object BookAnalyzer {
+    private fun findTopGenreName(genreCounts: Map<Genre, Int>): String {
+        if (genreCounts.isEmpty()) return "None"
+        val maxCount = genreCounts.values.maxOrNull() ?: return "None"
+        val topGenres = genreCounts.filter { it.value == maxCount }.keys
+        val mainGenre = topGenres.find { it.mainId == null || it.mainId == 0 }
+        return (mainGenre ?: topGenres.first()).name
+    }
+
     fun analyze(books: List<Book>, bookGenres: List<BookGenre>, genres: List<Genre>, year: Int): YearAnalysis {
         val cal = Calendar.getInstance()
 
@@ -55,23 +63,26 @@ object BookAnalyzer {
         val totalBooks = yearBooks.size
         val totalPages = yearBooks.sumOf { it.pages }
 
-        val yearGenres = mutableListOf<String>()
+        val yearGenreCounts = mutableMapOf<Genre, Int>()
+        val yearGenreDisplayList = mutableListOf<String>()
         for (book in yearBooks) {
             val gIds = bookGenres.filter { it.bookId == book.id }.map { it.genreId }
             val gList = genres.filter { it.subId in gIds }
             for (g in gList) {
+                yearGenreCounts[g] = (yearGenreCounts[g] ?: 0) + 1
                 val gName = if (g.mainId != null && g.mainId != 0) {
                     genres.find { it.subId == g.mainId }?.name ?: g.name
                 } else {
                     g.name
                 }
-                yearGenres.add(gName)
+                yearGenreDisplayList.add(gName)
             }
         }
 
-        val genreCountsMap = yearGenres.groupingBy { it }.eachCount()
-        val topYearGenre = genreCountsMap.maxByOrNull { it.value }?.key ?: "None"
-        val genreDistribution = genreCountsMap.map { GenreCount(it.key, it.value) }.sortedByDescending { it.count }
+        val topYearGenre = findTopGenreName(yearGenreCounts)
+        val genreDistribution = yearGenreDisplayList.groupingBy { it }.eachCount()
+            .map { GenreCount(it.key, it.value) }
+            .sortedByDescending { it.count }
 
         val monthNames = DateFormatSymbols().months
 
@@ -83,20 +94,15 @@ object BookAnalyzer {
             val bCount = monthBooks.size
             val pCount = monthBooks.sumOf { it.pages }
 
-            val mGenres = mutableListOf<String>()
+            val mGenreCounts = mutableMapOf<Genre, Int>()
             for (book in monthBooks) {
                 val gIds = bookGenres.filter { it.bookId == book.id }.map { it.genreId }
                 val gList = genres.filter { it.subId in gIds }
                 for (g in gList) {
-                    val gName = if (g.mainId != null && g.mainId != 0) {
-                        genres.find { it.subId == g.mainId }?.name ?: g.name
-                    } else {
-                        g.name
-                    }
-                    mGenres.add(gName)
+                    mGenreCounts[g] = (mGenreCounts[g] ?: 0) + 1
                 }
             }
-            val mTopGenre = mGenres.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "None"
+            val mTopGenre = findTopGenreName(mGenreCounts)
 
             val mName = monthNames.getOrNull(mNum - 1) ?: "Month $mNum"
             MonthlyData(mNum, mName, bCount, pCount, mTopGenre)
@@ -121,10 +127,11 @@ object BookAnalyzer {
         val totalTracked = finishedCount + dnfCount
         val completionPercentage = if (totalTracked > 0) (finishedCount.toDouble() / totalTracked.toDouble()) * 100.0 else 0.0
 
-        // 4. Genre Rating Correlation
+        // 4. Genre Rating Correlation (exclude unrated / 0 star books)
         val genreRatingsMap = mutableMapOf<String, MutableList<Double>>()
         for (book in yearBooks) {
             val r = book.rating ?: continue
+            if (r <= 0.0) continue // Exclude 0 stars / unrated books
             val gIds = bookGenres.filter { it.bookId == book.id }.map { it.genreId }
             val gList = genres.filter { it.subId in gIds }
             for (g in gList) {

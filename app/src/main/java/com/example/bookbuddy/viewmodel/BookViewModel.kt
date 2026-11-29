@@ -77,6 +77,18 @@ class BookViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateAuthor(author: Author) {
+        viewModelScope.launch {
+            authorDao.updateAuthor(author)
+        }
+    }
+
+    fun deleteAuthor(author: Author) {
+        viewModelScope.launch {
+            authorDao.deleteAuthor(author)
+        }
+    }
+
     fun insertGenre(genre: Genre) {
         viewModelScope.launch {
             genreDao.insertGenre(genre)
